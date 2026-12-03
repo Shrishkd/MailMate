@@ -44,7 +44,7 @@ Streamlit app (this laptop, localhost)                 SQLite: data/mailmate.db 
         |  HTTPS POST + header X-MailMate-Token   (laptop -> n8n only)
         v
 n8n (Docker on this laptop, or Cloud)           stateless: keeps no data
-  W1 MailMate-personalize   web search (Groq) -> LLM writes one line + cited sources
+  W1 MailMate-personalize   web search (Tavily) -> LLM (Groq) writes one line + cited sources
   W2 MailMate-send          guard -> answer "accepted" -> (scheduled: wait until the start)
                             -> per email: Gmail send (+PDF, label) or reply in the first
                             email's thread (follow-up) -> random wait
@@ -52,7 +52,7 @@ n8n (Docker on this laptop, or Cloud)           stateless: keeps no data
   W4 MailMate-reply         LLM suggests an answer | answer -> Gmail DRAFT in the thread
   W5 Reply alerts           every 15 min: new replies in labelled threads -> Telegram
         |
-        +-- Groq API (browser search + gpt-oss-120b)         +-- Gmail (OAuth)    +-- Telegram
+        +-- Tavily (web search) + Groq API (gpt-oss-120b)     +-- Gmail (OAuth)    +-- Telegram
 
 The app also reads public job feeds directly (Greenhouse, Lever, Ashby, ...) for the openings watcher.
 ```
@@ -99,7 +99,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A["Webhook<br/>secret header"] --> B["Web search<br/>Groq gpt-oss-20b browser_search:<br/>company + latest + role area"]
+    A["Webhook<br/>secret header"] --> B["Web search<br/>Tavily search API:<br/>company + latest + role area"]
     B --> C["Build prompt<br/>up to 5 sources, rules,<br/>retry feedback"]
     C --> D["LLM<br/>Groq gpt-oss-120b<br/>retries on fail"]
     D --> E["Shape result<br/>sentence + cited sources"]
@@ -223,6 +223,7 @@ pytest                                  # all tests should pass, offline
    | Gmail OAuth2 API | any (e.g. `Gmail account`) | *Sign in with Google* with the account you send from |
    | Header Auth | `MailMate webhook token` | Name `X-MailMate-Token`, Value: the secret from step 3 |
    | Header Auth | `Groq API` | Name `Authorization`, Value `Bearer <your Groq API key>` (console.groq.com → API Keys) |
+   | Header Auth | `Tavily API` | Name `Authorization`, Value `Bearer <your Tavily API key>` (app.tavily.com; `TAVILY_API_KEY` in `.env`) |
 
 ### 3. `.env`
 
@@ -240,7 +241,7 @@ inside workflow files.
 
 | Workflow file | Set these |
 |---|---|
-| `MailMate_W1_Personalize.json` | Webhook → `MailMate webhook token`; Web search and LLM → `Groq API` |
+| `MailMate_W1_Personalize.json` | Webhook → `MailMate webhook token`; Web search → `Tavily API`; LLM → `Groq API` |
 | `MailMate_W2_Send.json` | Webhook → `MailMate webhook token`; Gmail Send, Add MailMate label, Get original, Send reply → your Gmail credential; Add MailMate label → pick the `MailMate` label; **Explode + guard** → replace `REPLACE_WITH_YOUR_TEST_ADDRESS` with your secondary inbox |
 | `MailMate_W3_Sync.json` | Webhook → `MailMate webhook token`; Labelled threads and Get thread → your Gmail credential; Classify → `Groq API` |
 | `MailMate_W4_Reply.json` | Webhook → `MailMate webhook token`; LLM → `Groq API`; Get thread and Create draft → your Gmail credential |
@@ -392,7 +393,7 @@ or rejected. Every change is written to the append-only `events` table.
 |---|---|
 | `404` from a webhook | The workflow isn't published, or was edited and not published again; check the path spelling |
 | `401`/`403` from a webhook | `N8N_WEBHOOK_TOKEN` in `.env` doesn't match the `MailMate webhook token` credential |
-| W1: `search_ok` false, no line | Open the W1 execution, *Web search* node, read its error (Groq key; `429` = Groq's free limit of 8,000 tokens a minute, one search uses 10-40K) |
+| W1: `search_ok` false, no line | Open the W1 execution, *Web search* node, read its error (Tavily key or its 1,000 free searches a month); LLM `429` = Groq's free limit of 8,000 tokens a minute (about 2 lines a minute) |
 | Every personal line rejected | Read the reasons on the Review page; `scripts/check_sentences.py` shows them per attempt |
 | Email shows "sent automatically with n8n" | W2 → Gmail Send → Options → Append n8n Attribution: off |
 | Email text wraps at half width | W2 → Gmail Send must send `{{ $json.body_html }}` as **HTML** |
