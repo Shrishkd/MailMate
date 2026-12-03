@@ -1,4 +1,4 @@
-"""Manual run of W1 + MailMate's sentence checks (not part of the test suite: calls real n8n and Ollama).
+"""Manual run of W1 + MailMate's sentence checks (not part of the test suite: calls real n8n and Groq).
 
     python scripts/check_sentences.py                       # 5 default companies
     python scripts/check_sentences.py "Acme" "AI Engineer"  # one company + role

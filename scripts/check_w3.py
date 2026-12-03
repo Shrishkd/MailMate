@@ -1,4 +1,4 @@
-"""Look at what W3 returns, without changing anything (calls real n8n, Gmail and Ollama; not in pytest).
+"""Look at what W3 returns, without changing anything (calls real n8n, Gmail and Groq; not in pytest).
 
     python scripts/check_w3.py        # last 30 days
     python scripts/check_w3.py 7      # last 7 days

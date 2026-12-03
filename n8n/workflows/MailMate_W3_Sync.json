@@ -115,13 +115,21 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://ollama.com/api/chat",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: 'gpt-oss:120b', stream: false, options: { temperature: 0 }, messages: $json.messages }) }}",
-        "options": {}
+        "jsonBody": "={{ JSON.stringify({ model: 'openai/gpt-oss-120b', temperature: 0, messages: $json.messages }) }}",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 5,
+              "batchInterval": 10000
+            }
+          }
+        }
       },
       "id": "7e2d4b63-2a1f-4d9e-8b62-1c8f3d2e0b06",
       "name": "Classify",
@@ -134,11 +142,16 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 5000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Groq API"
+        }
+      }
     },
     {
       "parameters": {
-        "jsCode": "// Put each LLM answer back on its reply and answer MailMate with all threads. The model can only\n// choose from these five; 'bounce' comes from 'Find replies' rules alone.\nconst CATEGORIES = ['interview_request', 'not_interested', 'auto_reply', 'question', 'other'];\nconst threads = $('Find replies').first().json.threads || [];\nconst items = $input.all();\nfor (let i = 0; i < items.length; i++) {\n  const src = $('Find replies').itemMatching(i)?.json;\n  if (!src || src.kind !== 'reply') continue;\n  const raw = items[i].json.message?.content || '';\n  let parsed = {};\n  try { parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch (err) { parsed = {}; }\n  const reply = threads[src.ti]?.replies[src.ri];\n  if (!reply) continue;\n  reply.category = CATEGORIES.includes(parsed.category) ? parsed.category : 'other';\n  reply.confidence = typeof parsed.confidence === 'number' ? Math.max(0, Math.min(1, parsed.confidence)) : 0;\n}\nfor (const t of threads) {\n  for (const r of t.replies) {\n    if (!r.category) { r.category = 'other'; r.confidence = 0; }   // the model call failed\n  }\n}\nreturn [{ json: { threads } }];\n"
+        "jsCode": "// Put each LLM answer back on its reply and answer MailMate with all threads. The model can only\n// choose from these five; 'bounce' comes from 'Find replies' rules alone.\nconst CATEGORIES = ['interview_request', 'not_interested', 'auto_reply', 'question', 'other'];\nconst threads = $('Find replies').first().json.threads || [];\nconst items = $input.all();\nfor (let i = 0; i < items.length; i++) {\n  const src = $('Find replies').itemMatching(i)?.json;\n  if (!src || src.kind !== 'reply') continue;\n  const raw = items[i].json.choices?.[0]?.message?.content || '';\n  let parsed = {};\n  try { parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch (err) { parsed = {}; }\n  const reply = threads[src.ti]?.replies[src.ri];\n  if (!reply) continue;\n  reply.category = CATEGORIES.includes(parsed.category) ? parsed.category : 'other';\n  reply.confidence = typeof parsed.confidence === 'number' ? Math.max(0, Math.min(1, parsed.confidence)) : 0;\n}\nfor (const t of threads) {\n  for (const r of t.replies) {\n    if (!r.category) { r.category = 'other'; r.confidence = 0; }   // the model call failed\n  }\n}\nreturn [{ json: { threads } }];\n"
       },
       "id": "7e2d4b63-2a1f-4d9e-8b62-1c8f3d2e0b07",
       "name": "Aggregate",

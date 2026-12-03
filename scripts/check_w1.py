@@ -1,4 +1,4 @@
-"""Manual check of the live W1 workflow (not part of the test suite: it calls real n8n and Ollama).
+"""Manual check of the live W1 workflow (not part of the test suite: it calls real n8n and Groq).
 
     python scripts/check_w1.py                       # 3 default companies
     python scripts/check_w1.py "Acme" "AI Engineer"  # one company + role

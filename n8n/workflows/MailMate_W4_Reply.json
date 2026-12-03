@@ -21,7 +21,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// W4 writes an answer, or saves one as a Gmail DRAFT. It has no node that sends email.\nconst b = $json.body || {};\nconst action = String(b.action || '');\nconst NL = String.fromCharCode(10);\nif (action === 'draft') {\n  const text = String(b.text || '').trim();\n  const thread = String(b.thread_id || '').trim();\n  if (!/^[0-9a-f]+$/i.test(thread)) throw new Error('thread_id is missing or malformed');\n  if (!text) throw new Error('the answer is empty');\n  if (text.length > 6000) throw new Error('the answer is too long');\n  if (text.includes('[') && text.includes(']')) throw new Error('the answer still has [placeholders] to fill in');\n  return [{ json: { action, thread_id: thread, text } }];\n}\nif (action !== 'write') throw new Error('action must be write or draft');\nfor (const k of ['their_message', 'my_name']) if (!String(b[k] || '').trim()) throw new Error(k + ' is missing');\nconst system = [\n  'You draft short email replies for a job seeker, written as the job seeker, in the first person.',\n  'Rules:',\n  '- Answer exactly what the recruiter asked or proposed. Warm, professional, brief: 40 to 120 words.',\n  '- Never invent facts. Times, dates, availability, salary, notice period, links and numbers come only from the notes below. If the reply needs one that is not in the notes, write a short placeholder in square brackets instead, for example [two times that suit you].',\n  '- No subject line. Start with a greeting that uses their first name if it is known.',\n  '- End with \"Best regards,\" and the name of the job seeker on the next line. Nothing after that.',\n  '- Plain text only: no markdown, no bullet points unless they asked several questions.',\n].join(NL);\nconst user = [\n  'Recruiter: ' + (b.their_name || 'unknown') + ' at ' + (b.company || 'the company') + '.',\n  'Role the job seeker wrote about: ' + (b.role || 'not given') + '.',\n  'Job seeker: ' + b.my_name + '.',\n  '',\n  'Their email:',\n  String(b.their_message).slice(0, 4000),\n  '',\n  'The job seeker\\'s earlier email to them:',\n  String(b.my_email || '(not available)').slice(0, 3000),\n  '',\n  'Notes from the job seeker for this answer (facts that may be used): ' + (String(b.notes || '').trim() || 'none'),\n].join(NL);\nreturn [{ json: { action, model: 'gpt-oss:120b',\n                  messages: [{ role: 'system', content: system }, { role: 'user', content: user }] } }];\n"
+        "jsCode": "// W4 writes an answer, or saves one as a Gmail DRAFT. It has no node that sends email.\nconst b = $json.body || {};\nconst action = String(b.action || '');\nconst NL = String.fromCharCode(10);\nif (action === 'draft') {\n  const text = String(b.text || '').trim();\n  const thread = String(b.thread_id || '').trim();\n  if (!/^[0-9a-f]+$/i.test(thread)) throw new Error('thread_id is missing or malformed');\n  if (!text) throw new Error('the answer is empty');\n  if (text.length > 6000) throw new Error('the answer is too long');\n  if (text.includes('[') && text.includes(']')) throw new Error('the answer still has [placeholders] to fill in');\n  return [{ json: { action, thread_id: thread, text } }];\n}\nif (action !== 'write') throw new Error('action must be write or draft');\nfor (const k of ['their_message', 'my_name']) if (!String(b[k] || '').trim()) throw new Error(k + ' is missing');\nconst system = [\n  'You draft short email replies for a job seeker, written as the job seeker, in the first person.',\n  'Rules:',\n  '- Answer exactly what the recruiter asked or proposed. Warm, professional, brief: 40 to 120 words.',\n  '- Never invent facts. Times, dates, availability, salary, notice period, links and numbers come only from the notes below. If the reply needs one that is not in the notes, write a short placeholder in square brackets instead, for example [two times that suit you].',\n  '- No subject line. Start with a greeting that uses their first name if it is known.',\n  '- End with \"Best regards,\" and the name of the job seeker on the next line. Nothing after that.',\n  '- Plain text only: no markdown, no bullet points unless they asked several questions.',\n].join(NL);\nconst user = [\n  'Recruiter: ' + (b.their_name || 'unknown') + ' at ' + (b.company || 'the company') + '.',\n  'Role the job seeker wrote about: ' + (b.role || 'not given') + '.',\n  'Job seeker: ' + b.my_name + '.',\n  '',\n  'Their email:',\n  String(b.their_message).slice(0, 4000),\n  '',\n  'The job seeker\\'s earlier email to them:',\n  String(b.my_email || '(not available)').slice(0, 3000),\n  '',\n  'Notes from the job seeker for this answer (facts that may be used): ' + (String(b.notes || '').trim() || 'none'),\n].join(NL);\nreturn [{ json: { action, model: 'openai/gpt-oss-120b',\n                  messages: [{ role: 'system', content: system }, { role: 'user', content: user }] } }];\n"
       },
       "id": "8f3e5c74-3b2a-4e0f-9c73-2d9f4e3f0b01",
       "name": "Check request",
@@ -68,12 +68,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://ollama.com/api/chat",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: $json.model, stream: false, options: { temperature: 0.3 }, messages: $json.messages }) }}",
+        "jsonBody": "={{ JSON.stringify({ model: $json.model, temperature: 0.3, messages: $json.messages }) }}",
         "options": {
           "timeout": 90000
         }
@@ -89,11 +89,16 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 3000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Groq API"
+        }
+      }
     },
     {
       "parameters": {
-        "jsCode": "const r = $input.first().json;\nconst raw = String(r.message?.content || '').trim();\nif (!raw) return [{ json: { error: 'the model gave no answer ' + JSON.stringify(r.error || '').slice(0, 150) } }];\nconst NL = String.fromCharCode(10);\nconst text = raw.split(NL).filter(l => !l.trim().toLowerCase().startsWith('subject:')).join(NL).trim();\nreturn [{ json: { text, model: r.model || 'gpt-oss:120b' } }];\n"
+        "jsCode": "const r = $input.first().json;\nconst raw = String(r.choices?.[0]?.message?.content || '').trim();\nif (!raw) return [{ json: { error: 'the model gave no answer ' + JSON.stringify(r.error || '').slice(0, 150) } }];\nconst NL = String.fromCharCode(10);\nconst text = raw.split(NL).filter(l => !l.trim().toLowerCase().startsWith('subject:')).join(NL).trim();\nreturn [{ json: { text, model: r.model || 'openai/gpt-oss-120b' } }];\n"
       },
       "id": "8f3e5c74-3b2a-4e0f-9c73-2d9f4e3f0b04",
       "name": "Shape answer",

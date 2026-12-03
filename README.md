@@ -44,7 +44,7 @@ Streamlit app (this laptop, localhost)                 SQLite: data/mailmate.db 
         |  HTTPS POST + header X-MailMate-Token   (laptop -> n8n only)
         v
 n8n (Docker on this laptop, or Cloud)           stateless: keeps no data
-  W1 MailMate-personalize   web search (Ollama) -> LLM writes one line + cited sources
+  W1 MailMate-personalize   web search (Groq) -> LLM writes one line + cited sources
   W2 MailMate-send          guard -> answer "accepted" -> (scheduled: wait until the start)
                             -> per email: Gmail send (+PDF, label) or reply in the first
                             email's thread (follow-up) -> random wait
@@ -52,7 +52,7 @@ n8n (Docker on this laptop, or Cloud)           stateless: keeps no data
   W4 MailMate-reply         LLM suggests an answer | answer -> Gmail DRAFT in the thread
   W5 Reply alerts           every 15 min: new replies in labelled threads -> Telegram
         |
-        +-- Ollama Cloud API (web search + gpt-oss:120b)     +-- Gmail (OAuth)    +-- Telegram
+        +-- Groq API (browser search + gpt-oss-120b)         +-- Gmail (OAuth)    +-- Telegram
 
 The app also reads public job feeds directly (Greenhouse, Lever, Ashby, ...) for the openings watcher.
 ```
@@ -99,9 +99,9 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A["Webhook<br/>secret header"] --> B["Web search<br/>Ollama web_search:<br/>company + latest + role area"]
+    A["Webhook<br/>secret header"] --> B["Web search<br/>Groq gpt-oss-20b browser_search:<br/>company + latest + role area"]
     B --> C["Build prompt<br/>up to 5 sources, rules,<br/>retry feedback"]
-    C --> D["LLM<br/>gpt-oss:120b<br/>retries on fail"]
+    C --> D["LLM<br/>Groq gpt-oss-120b<br/>retries on fail"]
     D --> E["Shape result<br/>sentence + cited sources"]
     E --> F["Respond to Webhook"]
 ```
@@ -222,7 +222,7 @@ pytest                                  # all tests should pass, offline
    |---|---|---|
    | Gmail OAuth2 API | any (e.g. `Gmail account`) | *Sign in with Google* with the account you send from |
    | Header Auth | `MailMate webhook token` | Name `X-MailMate-Token`, Value: the secret from step 3 |
-   | Header Auth | `Ollama API` | Name `Authorization`, Value `Bearer <your Ollama API key>` |
+   | Header Auth | `Groq API` | Name `Authorization`, Value `Bearer <your Groq API key>` (console.groq.com → API Keys) |
 
 ### 3. `.env`
 
@@ -240,10 +240,10 @@ inside workflow files.
 
 | Workflow file | Set these |
 |---|---|
-| `MailMate_W1_Personalize.json` | Webhook → `MailMate webhook token`; Web search and LLM → `Ollama API` |
+| `MailMate_W1_Personalize.json` | Webhook → `MailMate webhook token`; Web search and LLM → `Groq API` |
 | `MailMate_W2_Send.json` | Webhook → `MailMate webhook token`; Gmail Send, Add MailMate label, Get original, Send reply → your Gmail credential; Add MailMate label → pick the `MailMate` label; **Explode + guard** → replace `REPLACE_WITH_YOUR_TEST_ADDRESS` with your secondary inbox |
-| `MailMate_W3_Sync.json` | Webhook → `MailMate webhook token`; Labelled threads and Get thread → your Gmail credential; Classify → `Ollama API` |
-| `MailMate_W4_Reply.json` | Webhook → `MailMate webhook token`; LLM → `Ollama API`; Get thread and Create draft → your Gmail credential |
+| `MailMate_W3_Sync.json` | Webhook → `MailMate webhook token`; Labelled threads and Get thread → your Gmail credential; Classify → `Groq API` |
+| `MailMate_W4_Reply.json` | Webhook → `MailMate webhook token`; LLM → `Groq API`; Get thread and Create draft → your Gmail credential |
 | `MailMate_W5_Reply_Alerts.json` (optional) | Labelled threads and Get thread → your Gmail credential; Telegram → your Telegram credential, and replace `REPLACE_WITH_YOUR_CHAT_ID` |
 
 **Telegram for W5:** in Telegram, talk to **@BotFather** → `/newbot` → pick a name → copy the token.
@@ -257,7 +257,7 @@ Check that Gmail Send's options say **Append n8n Attribution: off**.
 
 ### 5. Check the live setup
 
-These call the real n8n, Gmail and Ollama, so they are not part of `pytest`:
+These call the real n8n, Gmail and Groq, so they are not part of `pytest`:
 
 ```powershell
 python scripts/check_w1.py                     # W1 answers; refuses requests without the secret header
@@ -392,14 +392,14 @@ or rejected. Every change is written to the append-only `events` table.
 |---|---|
 | `404` from a webhook | The workflow isn't published, or was edited and not published again; check the path spelling |
 | `401`/`403` from a webhook | `N8N_WEBHOOK_TOKEN` in `.env` doesn't match the `MailMate webhook token` credential |
-| W1: `search_ok` false, no line | Open the W1 execution, *Web search* node, read its error (Ollama key, quota) |
+| W1: `search_ok` false, no line | Open the W1 execution, *Web search* node, read its error (Groq key; `429` = Groq's free limit of 8,000 tokens a minute, one search uses 10-40K) |
 | Every personal line rejected | Read the reasons on the Review page; `scripts/check_sentences.py` shows them per attempt |
 | Email shows "sent automatically with n8n" | W2 → Gmail Send → Options → Append n8n Attribution: off |
 | Email text wraps at half width | W2 → Gmail Send must send `{{ $json.body_html }}` as **HTML** |
 | No PDF attached | W2 → Gmail Send → Attachments property must be `resume` |
 | "Not sent: ... stay queued until you've checked" | The connection broke after sending started. Look in n8n Executions; if nothing was sent, **Release** the batch on 5 Send → Batches |
 | Emails stay `queued` | Run **Sync replies**. If they're still queued an hour after the batch, n8n Executions shows which Gmail Send failed |
-| `lookup ollama.com: no such host` | Network blip; the clients retry. If it persists, change DNS to 1.1.1.1 / 8.8.8.8 |
+| `lookup api.groq.com: no such host` | Network blip; the clients retry. If it persists, change DNS to 1.1.1.1 / 8.8.8.8 |
 | `pip install` times out | Flaky network: `pip install --retries 10 --timeout 120 -e ".[dev]"` |
 | git: "dubious ownership" after reinstalling Windows | `git config --global --add safe.directory D:/PROJECTS/MailMate` |
 | Home: "n8n: no answer" | Start Docker Desktop, then `docker start n8n`; Home → System → *Check again* |
@@ -468,7 +468,7 @@ only from your own devices. Then:
 2. In Google Cloud → your OAuth client, add the redirect URI
    `https://<machine>.<tailnet>.ts.net/rest/oauth2-credential/callback`; reconnect the Gmail
    credential in the new n8n.
-3. Recreate the credentials (webhook token, Ollama API, Gmail, Telegram), import the five workflow
+3. Recreate the credentials (webhook token, Groq API, Gmail, Telegram), import the five workflow
    files, set `TEST_TO` in W2's guard and the chat id in W5, publish them.
 4. In `.env`: `N8N_BASE_URL=https://<machine>.<tailnet>.ts.net`. Home → System shows whether it works.
 5. Unpublish the workflows on the old n8n, so only one W5 sends alerts.
